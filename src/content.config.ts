@@ -16,7 +16,7 @@ const blog = defineCollection({
 
 const projects = defineCollection({
 	loader: glob({ base: './src/content/projects', pattern: '**/*.{md,mdx}' }),
-	schema: z.object({
+	schema: ({ image }) => z.object({
 		title: z.string(),
 		summary: z.string(),
 		result: z.string(),
@@ -28,6 +28,9 @@ const projects = defineCollection({
 		demo: z.url().optional(),
 		post: z.string().optional(),
 		draft: z.boolean().default(false),
+		// Shown beside a featured project on the home page; without it the home page shows the AirfRANS chart.
+		cover: image().optional(),
+		coverAlt: z.string().optional(),
 	}),
 });
 
