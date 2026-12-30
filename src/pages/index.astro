@@ -4,6 +4,7 @@ import ProjectCard from '../components/ProjectCard.astro';
 import PostList from '../components/PostList.astro';
 import ContactLinks from '../components/ContactLinks.astro';
 import SurfaceErrorChart from '../components/SurfaceErrorChart.astro';
+import { Image } from 'astro:assets';
 import { SITE, url } from '../site';
 import { getPosts, getProjects } from '../lib';
 
@@ -18,9 +19,11 @@ const posts = (await getPosts()).slice(0, 3);
 		<h1>{SITE.name}</h1>
 		<p class="lede">{SITE.tagline}</p>
 		<p class="muted">
-			MSc in Environmental Data Science and Machine Learning from Imperial College London, with a
-			background in CFD simulation. Pursuing a career across ML engineering, data science and
-			scientific machine learning.
+			I'm a data analyst in London with master's degrees in environmental data science and machine
+			learning (Imperial College London) and in HVAC and building environment, with CFD research
+			(Tianjin University). I'm interested in building models and agents that people can
+			trust: ones that are grounded in physics and data, and clear about when their answers need
+			checking.
 		</p>
 		<ContactLinks />
 	</section>
@@ -41,7 +44,13 @@ const posts = (await getPosts()).slice(0, 3);
 					</div>
 				</div>
 				<div class="viz">
-					<SurfaceErrorChart />
+					{featured.data.cover ? (
+						<a href={url(`/projects/${featured.id}`)}>
+							<Image src={featured.data.cover} alt={featured.data.coverAlt ?? ''} widths={[600, 1200]} sizes="(max-width: 760px) 100vw, 36rem" class="cover" />
+						</a>
+					) : (
+						<SurfaceErrorChart />
+					)}
 				</div>
 			</section>
 		)
@@ -81,6 +90,7 @@ const posts = (await getPosts()).slice(0, 3);
 	.featured h2 a { color: var(--text); text-decoration: none; }
 	.eyebrow { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 600; }
 	.result { font-weight: 500; }
+	.cover { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); }
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1.25rem; }
 	@media (max-width: 760px) {
 		.featured { grid-template-columns: 1fr; gap: 1rem; margin-left: 1rem; margin-right: 1rem; }
