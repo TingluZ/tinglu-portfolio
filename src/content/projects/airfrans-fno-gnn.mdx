@@ -1,7 +1,7 @@
 ---
 title: 'FNO vs GNN: neural surrogates for airfoil CFD'
 summary: 'Predicting pressure and velocity fields around an airfoil from geometry and flow conditions, skipping the iterative CFD solve.'
-result: 'A 5k-parameter graph neural network beats a 4.3M-parameter Fourier Neural Operator on every channel, cutting surface velocity error from 115% to 19% of its typical scale.'
+result: 'A 5k-parameter graph neural network beats a 4.3M-parameter Fourier Neural Operator on every channel. Retrained for forces, it predicts lift to within 0.0075 in Cl and drag to within 6% of the mean, with no negative drag.'
 date: 2026-10-01
 tags: ['PyTorch', 'Graph neural networks', 'Neural operators', 'CFD']
 featured: true
@@ -12,7 +12,7 @@ code: 'https://github.com/TingluZ/airfrans-fno-gnn'
 import SurfaceErrorChart from '../../components/SurfaceErrorChart.astro';
 import FlowExplorer from '../../components/airfrans/FlowExplorer.astro';
 
-Pick any of the 200 held-out test airfoils and compare the CFD solution with both models. Switch to **Zoom to surface** to see where they differ most.
+Pick any of the 200 held-out test airfoils and compare the CFD solution with both models. Switch to **Zoom to surface** to see where they differ most. The explorer shows the original GNN; the version retrained for lift and drag is [below](#lift-and-drag).
 
 <FlowExplorer />
 
@@ -54,13 +54,34 @@ Higher resolution helps the far field but barely moves the surface error. CFD me
 
 ## What didn't work
 
-I tried a no-slip penalty on the GNN, penalising predicted velocity at wall nodes. It made wall velocity more than twice as bad (17.4 to 42.4 m/s mean), and larger weights made held-out accuracy worse. All four outputs share the same message-passing layers, so a loss on two channels at about 0.5% of nodes interferes with the shared representation instead of fixing the wall.
+I tried a no-slip penalty on the GNN, penalising predicted velocity at wall nodes. It made wall velocity more than twice as bad (17.4 to 42.4 m/s mean), and larger weights made held-out accuracy worse. I first blamed interference between the four outputs sharing one network. The real cause was a bug: the penalty pushed the model's *normalised* output to zero, and in normalised units zero is the mean velocity, 43.6 m/s, almost exactly the wall speed it produced. The penalty did what it was written to do, toward the wrong target. It is fixed in the code but not yet re-run.
+
+## Lift and drag
+
+Good field errors did not give usable forces. Integrated over the surface, the original GNN's lift was off by 0.225 in Cl on average, and its drag was negative in 85 of 200 test cases. Surface points are about 0.6% of the mesh, so they carried almost no weight in the loss, and after four hops on a k-NN graph a surface node sees only about 1e-4 chord around it, too little to know the airfoil's shape.
+
+Two rounds of retraining fixed both:
+
+- **A surface-weighted loss and a global shape encoder** (forces-v2) gave every node the airfoil's shape. Lift became usable; drag did not.
+- **Four changes for drag** (forces-v3), each tested on its own first: a wall-shear output instead of differentiating a near-zero velocity; pressure learnt as a correction to a panel method's potential flow; targets rescaled to one freestream speed, so slow cases are no longer down-weighted; and lift and drag in the loss, which is possible because the force integral is linear in the outputs.
+
+| On the 200 test airfoils | Cl error | Cd error | Cd ranking (Spearman) | negative Cd | pressure error |
+|---|--:|--:|--:|--:|--:|
+| Original GNN | 0.225 | 0.066 | | 85 | 57% |
+| forces-v2, 3 seeds | 0.086 | 0.018 | −0.21 | 82 | 34% |
+| Scalar model on the 9 airfoil parameters | 0.033 | 0.00063 | 0.969 | 0 | |
+| **forces-v3, 3 seeds** | **0.0075** | **0.00075** | **0.985** | **0** | **7.4%** |
+
+Errors are mean absolute errors; the mean Cd is 0.0127, so forces-v3's drag error is about 6% of it. The scalar model is a quadratic ridge regression on the angle, NACA parameters and Reynolds number: it never sees a flow field, and it set the bar the field model had to reach. forces-v3 matches its drag, ranks designs better and predicts lift four times more accurately, while also giving the full flow field.
+
+Remaining errors: pressure drag reads slightly high (+0.0007 on average), and the leading-edge suction peak is smoothed at high angles. forces-v3 is published on the [Hugging Face Hub](https://huggingface.co/tingluzhang/airfrans-gnn/tree/forces-v3) and runs inside [aero-lab-agent](https://github.com/TingluZ/aero-lab-agent), an engineering agent that adds a trust gate and an OpenFOAM solver.
 
 ## Limitations and next steps
 
-- Single train/validation/test split, so no error bars.
+- Single train/validation/test split. Only the retrained models have 3 seeds; the rest are single runs without error bars.
 - The GNN has no edge features. Building its graph from the real CFD mesh instead of nearest neighbours was 3 to 5 points worse over the whole field, but better at the wall for vy and nu_t.
-- Next: add edge features and a deeper MeshGraphNet-style model, try per-channel loss weighting, and test a geometry-aware FNO.
+- Everything is inside the AirfRANS family of NACA airfoils; other shapes are untested.
+- Next: correct the pressure-drag bias, add edge features and a deeper MeshGraphNet-style model, and test a geometry-aware FNO.
 
 ## Data and citation
 
