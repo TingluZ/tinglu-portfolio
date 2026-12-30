@@ -5,7 +5,7 @@ export const SITE = {
 	description:
 		'Projects and writing on CFD, machine learning and AI agents, and on building models and agents people can trust.',
 	tagline:
-		'I build machine learning models and AI agents for the physical world, from CFD surrogates to agents that know when to check their own answers.',
+		'I build projects that combine CFD, machine learning and AI agents.',
 	location: 'London, UK',
 	links: {
 		github: 'https://github.com/TingluZ',
