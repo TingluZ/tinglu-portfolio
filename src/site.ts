@@ -1,11 +1,11 @@
 // Edit your name, intro and links here; every page reads from this file.
 export const SITE = {
 	name: 'Tinglu Zhang',
-	title: 'Tinglu Zhang · ML, data science and scientific computing',
+	title: 'Tinglu Zhang · CFD, machine learning and AI agents',
 	description:
-		'Projects and writing on machine learning, data science and physics-aware surrogate models.',
+		'Projects and writing on CFD, machine learning and AI agents, and on building models and agents people can trust.',
 	tagline:
-		'I build machine learning systems for the physical world, from CFD surrogate models to production data pipelines.',
+		'I build machine learning models and AI agents for the physical world, from CFD surrogates to agents that know when to check their own answers.',
 	location: 'London, UK',
 	links: {
 		github: 'https://github.com/TingluZ',
