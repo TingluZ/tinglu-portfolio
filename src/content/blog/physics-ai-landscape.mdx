@@ -1,0 +1,132 @@
+---
+title: 'Who Is Building Physics AI, and What Is Still Missing'
+description: 'A survey of the companies and research groups combining neural surrogates, engineering agents and CFD solvers, and the gap that remains: an open, measured version of the loop they are converging on.'
+date: 2027-01-01
+tags: ['Physics AI', 'LLM agents', 'CFD', 'Uncertainty']
+---
+
+import LandscapeMap from '../../components/blog/LandscapeMap.astro';
+import { url as siteUrl } from '../../site';
+
+export const aeroLab = siteUrl('/projects/aero-lab-agent/');
+
+Before building <a href={aeroLab}>Aero Lab</a>, I surveyed what companies and research groups working on physics AI had published by December 2026. I wanted to answer two questions:
+
+- What problems are they solving, and how?
+- Is anything still missing that a small, open project could add?
+
+The short answer is that the field is converging on one pattern. A fast model answers, a confidence check decides whether to believe it, and a solver confirms the doubtful cases. The idea itself is no longer new. What I could not find is an open version of that loop, measured by the decisions it makes rather than by model accuracy alone.
+
+This post is based on public material only: product pages, press releases, blog posts and papers, opened between 14 December 2026 and 1 January 2027. Company figures are the companies' own claims unless stated otherwise.
+
+## Three recurring problems
+
+**Simulation is too slow to explore designs.** A high-fidelity CFD run takes hours to days, so teams test tens of design variants rather than thousands.
+
+- BeyondMath's co-founder described getting about 20 attempts in six months with conventional simulation, against about a million changes with a fast model ([TechCrunch, 2024](https://finance.yahoo.com/news/beyond-maths-digital-wind-tunnel-125900517.html)).
+- Neural Concept reports that its work with Volvo Cars cut design-of-experiments studies from four to five weeks of CFD to minutes ([Neural Concept](https://www.neuralconcept.com/post/ai-agents-mechanical-engineering)).
+- The usual answer is a physics AI model, or surrogate: a neural network trained on simulations that predicts new ones in seconds.
+
+**Setup work, not solving, takes up engineers' time.**
+
+- According to Volvo Cars, geometry assembly, cleaning and meshing can take more than half of an aerodynamics case ([Neural Concept](https://www.neuralconcept.com/post/ai-agents-mechanical-engineering)).
+- Neural Concept reports one geometry clean-up dropping from a day to three minutes with an agent driving the CAD tools.
+- The usual answer is an agent: a language model that operates CAD, meshing and solver software.
+
+**A fast answer is not trusted without evidence.** A surrogate can be confidently wrong on a shape unlike its training data, and nothing in its output says so.
+
+- Luminary now attaches a confidence score and calibrated error bars to each prediction ([Luminary](https://luminary.ai/resources/ood-detection-and-uncertainty-quantification-for-large-physics-models/)).
+- The usual answer is uncertainty quantification, with a solver confirming the cases the model is unsure about.
+
+## Who builds what
+
+The groups fall into two camps:
+
+- **Physics AI companies** lead with their own models and are adding agents around them.
+- **Simulation software vendors** lead with agents that drive their existing solvers.
+
+| Who | Core technology | Agent | Trust and solver handling |
+|---|---|---|---|
+| [PhysicsX](https://thenextweb.com/news/physicsx-temasek-300m-series-c-ai-simulation) (London; $300M Series C at a $2.4B valuation, June 2026) | Large physics models. LGM-Aero was trained on more than 25 million geometries and tens of thousands of CFD and FEA simulations, and can be adapted with "as little as a few tens" of new simulations ([Siemens, 2024](https://news.siemens.com/en-us/siemens-physicsx/)) | [CAD-P](https://www.physicsx.ai/resources/making-engineering-designs-explorable-with-ai-agents-introducing-cad-p): agents rebuild CAD as editable parametric models. Design, simulation and optimisation campaigns are described as future work | Not described publicly |
+| [BeyondMath](https://dclawai.com/en/reports/beyondmath-physics-ai-2026/) (London; $18.5M seed in total, February 2026) | Neural-operator physics models, trained on each customer's CFD | Physics Factory: five "agent crews" (Organise, Analyse, Train, Optimise, Predict). The company says a DrivAerML model was built with under 30 minutes of human time | Not described. Speed claims of "up to 1000x" are the company's own; one third-party automotive report gives about 960x |
+| [Luminary](https://luminary.ai/resources/whats_new_Luminary_Platform_fall_2026/) (Fall 2026 release) | GPU CFD solver plus its own physics AI models (Luminary-SMART, Luminary-AB-UPT and others) | Autopilot: CAD, data generation, training and visualisation agents, stopping at checkpoints the user defines | A confidence score that reads as accept, warn or reject; error bars calibrated with conformal prediction; an agent that recommends a full simulation when no model applies; flagged inputs choose which simulations to run next |
+| [SimScale](https://www.simtool.com/article/simscale-launches-engineering-ai-agents-and-open-workflows-platform-for-autonomous-simulation-orches/) (May to September 2026) | Cloud CFD, FEA and thermal solvers | Agents configure and run simulations from requirements or a prompt, including [inside Onshape](https://www.simscale.com/press/simscale-launches-engineering-ai-agent-for-onshape/) | An illustrative workflow iterates with a physics AI surrogate, then validates with a solver |
+| [Neural Concept](https://www.neuralconcept.com/press-release/neural-concept-launches-mcp-bridge) (October 2026) | Geometric deep-learning surrogates | MCP Bridge: agents operate CATIA, NX, ANSA, HyperMesh and Abaqus | Surrogates are not mentioned in the agent launch |
+| [Siemens](https://blogs.sw.siemens.com/art-of-the-possible/agentic-ai-aided-engineering/) (vision, July 2026) | Simcenter simulation tools | Planned task agents, including a 3D simulation setup agent and a reduced-order-model agent that fits surrogates | No validation method described |
+| [Foam-Agent 2.0](https://arxiv.org/html/2509.18178v2) (research) | OpenFOAM | Multi-agent system from a plain-English prompt to a full OpenFOAM run; 88.2% success on 110 benchmark cases | Solver only |
+| [NeuroForge](https://arxiv.org/html/2607.10333) (research, 2026) | A neural surrogate on AirfRANS | None | A trust score from the physics residual of the prediction, fused with ensemble spread, flags the worst 10% of cases at an AUROC of about 0.9. The solver fallback is a stub that reports what would run |
+
+Open model families are also appearing. NVIDIA announced Apollo as a family of open physics AI models in November 2025 ([NVIDIA](https://blogs.nvidia.com/blog/apollo-open-models)), but the announcement covers models, not the agent and trust loop around them.
+
+<LandscapeMap>
+	Figure 1. The landscape as I read it from public material. Positions are qualitative. Vendors with solvers are adding agents (left); physics AI companies lead with their models (right). Only Luminary publicly ships calibrated confidence with solver confirmation.
+</LandscapeMap>
+
+## Where the field is converging
+
+Read together, these announcements describe one loop:
+
+- an agent turns an engineering question into model or solver calls
+- a fast model answers most of them
+- a confidence check decides whether each answer can be believed
+- a solver confirms the answers that fail the check, and the new simulations improve the model
+
+Luminary's Fall 2026 release is the most complete public version of this loop, and SimScale describes the same pattern as an example workflow. So the pattern itself is established. The question is what remains open.
+
+## What is still missing
+
+The gaps below are stated against the public material I read. Companies may well do some of this internally; the point is that it is not published in a form others can check.
+
+**An open loop with a real solver.**
+
+- The commercial loops are closed, and their figures are company claims.
+- The one open research loop on a public benchmark, NeuroForge, stops short of running the solver: its fallback is an interface with no backend.
+- Nobody else can rerun the full loop, from question to confirmed answer, on public data.
+
+**Metrics at the level of decisions.**
+
+- Published numbers describe the model: field errors, speed-ups, and error-bar coverage.
+- An engineering team's question is different: for a given error budget, what share of solver runs can be skipped, and what does each answer cost in time and money?
+- I found no public report of the loop measured that way.
+
+**The agent layer evaluated.**
+
+- Foam-Agent reports whether a run completes, which is a useful measure of automation.
+- None of the sources reports how often the agent misreads a request, or whether every number in its answer can be traced to a model or solver output.
+- For an engineering tool, an invented number in fluent prose is the most damaging failure, and it is rarely measured.
+
+**Trust signals compared by the decisions they drive.**
+
+- Many signals are in use: training-range checks, geometry novelty, ensemble spread, physics residuals, and conformal error bars.
+- NeuroForge compares residual and ensemble signals on AirfRANS by AUROC.
+- What is missing is a side-by-side comparison judged by the decision each signal drives: how many bad answers it catches for a given number of solver runs.
+
+## What I built to test it
+
+<a href={aeroLab}>Aero Lab</a> is a small, open attempt at this loop for airfoil aerodynamics. A language model parses the request, a graph neural network trained on AirfRANS predicts the flow, a trust gate labels each prediction trusted or doubtful, and OpenFOAM checks the doubtful cases. It addresses some of the gaps above and leaves others open:
+
+- **Open loop.** The code is public, the training data is the public AirfRANS dataset, and the solver check runs OpenFOAM rather than a stub.
+- **Decisions.** On the 200 AirfRANS test airfoils, the gate trusts 171 and doubts 29, and the doubtful cases carry about two and a half times the error of the trusted ones. Most gate limits were set on those same cases, so this shows consistency with the data rather than generalisation.
+- **Agent layer.** Every number in a reply must come from a stored tool result, and a reply that fails this check is sent back to the model. A set of 38 evaluation prompts checks parsing, tool use and grounding, so far for one language model.
+- **Trust signals.** Not yet compared head to head. This is the next experiment.
+
+The project page describes the design, the validation and the limitations in detail.
+
+## Sources
+
+All pages were opened between 14 December 2026 and 1 January 2027.
+
+- [Luminary: What's new, Fall 2026](https://luminary.ai/resources/whats_new_Luminary_Platform_fall_2026/)
+- [Luminary: OOD detection and uncertainty quantification for large physics models](https://luminary.ai/resources/ood-detection-and-uncertainty-quantification-for-large-physics-models/)
+- [NeuroForge: self-auditing neural CFD surrogates with calibrated physics-residual trust (arXiv 2607.10333)](https://arxiv.org/html/2607.10333)
+- [Siemens and PhysicsX: LGM-Aero (December 2024)](https://news.siemens.com/en-us/siemens-physicsx/)
+- [PhysicsX: CAD-P](https://www.physicsx.ai/resources/making-engineering-designs-explorable-with-ai-agents-introducing-cad-p)
+- [PhysicsX Series C (The Next Web)](https://thenextweb.com/news/physicsx-temasek-300m-series-c-ai-simulation)
+- [BeyondMath deep dive (DClaw)](https://dclawai.com/en/reports/beyondmath-physics-ai-2026/), a third-party report that separates verified facts from company claims
+- [BeyondMath digital wind tunnel (TechCrunch, via Yahoo Finance)](https://finance.yahoo.com/news/beyond-maths-digital-wind-tunnel-125900517.html)
+- [SimScale Engineering AI Agent for Onshape](https://www.simscale.com/press/simscale-launches-engineering-ai-agent-for-onshape/)
+- [SimScale agents and Workflows (Simtool)](https://www.simtool.com/article/simscale-launches-engineering-ai-agents-and-open-workflows-platform-for-autonomous-simulation-orches/)
+- [Neural Concept: MCP Bridge](https://www.neuralconcept.com/press-release/neural-concept-launches-mcp-bridge) and [AI agents for mechanical engineering](https://www.neuralconcept.com/post/ai-agents-mechanical-engineering)
+- [Siemens: Agentic AI-aided engineering](https://blogs.sw.siemens.com/art-of-the-possible/agentic-ai-aided-engineering/)
+- [Foam-Agent 2.0 (arXiv 2509.18178)](https://arxiv.org/html/2509.18178v2)
+- [NVIDIA Apollo open models](https://blogs.nvidia.com/blog/apollo-open-models)
