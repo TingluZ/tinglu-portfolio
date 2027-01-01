@@ -10,6 +10,9 @@ code: 'https://github.com/TingluZ/airfrans-fno-gnn'
 
 import SurfaceErrorChart from '../../components/SurfaceErrorChart.astro';
 import FlowExplorer from '../../components/airfrans/FlowExplorer.astro';
+import { url as siteUrl } from '../../site';
+
+export const aeroLab = siteUrl('/projects/aero-lab-agent/');
 
 Pick any of the 200 held-out test airfoils and compare the CFD solution with both models. Switch to **Zoom to surface** to see where they differ most. The explorer shows the original GNN; the version retrained for lift and drag is [below](#lift-and-drag).
 
@@ -33,7 +36,9 @@ This project predicts the velocity, pressure and turbulent viscosity fields arou
 | Model | Parameters | Training (50 epochs) | Inference per simulation |
 |---|--:|--:|--:|
 | FNO | 4.34M | ~35 min (Apple MPS) | ~1.9 s |
-| GNN | 5k | ~8.2 h (CPU) | ~0.7 s |
+| GNN | 5k | ~8.2 h (CPU)* | ~0.7 s |
+
+\* Measured before the k-NN graph was cached, when it was rebuilt every epoch. The training script can now cache it (`train_gnn.py --graph-cache`).
 
 The GNN wins every channel, both over the whole field and at the surface. The gap is widest at the surface, where the no-slip boundary layer lives.
 
@@ -43,13 +48,13 @@ The FNO has to move data from mesh points to a grid and back. I measured the err
 
 | Grid | vx, all points | vx, surface |
 |---|--:|--:|
-| 128×64 | 49.3% | 117.9% |
-| 256×128 | 32.3% | 100.7% |
-| 512×256 | 22.1% | 81.0% |
+| 128×64 | 40.8% | 123.3% |
+| 256×128 | 30.5% | 106.4% |
+| 512×256 | 24.0% | 87.7% |
 
-Error here is mean absolute error divided by the field's standard deviation, a different measure from the chart above, so read the trend down the table rather than comparing values.
+Error here uses the same measures as the chart above (relative L2 error over all points, and surface RMSE divided by the training standard deviation), over the 200 test simulations, so the values can be compared with it directly. The trained FNO's surface vx error is 115.5% against a floor of 106.4% at its 256×128 grid: almost all of its surface error comes from the grid, not the network.
 
-Higher resolution helps the far field but barely moves the surface error. CFD meshes are densest near the wall, exactly where a regular grid throws the most information away. A density-weighted loss helped three of four channels but could not close the gap.
+Higher resolution helps, but the surface error stays above 85% even at 512×256. CFD meshes are densest near the wall, exactly where a regular grid throws the most information away. A density-weighted loss helped three of four channels but could not close the gap.
 
 ## What didn't work
 
@@ -57,7 +62,7 @@ I tried a no-slip penalty on the GNN, penalising predicted velocity at wall node
 
 ## Lift and drag
 
-Good field errors did not give usable forces. Integrated over the surface, the original GNN's lift was off by 0.225 in Cl on average, and its drag was negative in 85 of 200 test cases. Surface points are about 0.6% of the mesh, so they carried almost no weight in the loss, and after four hops on a k-NN graph a surface node sees only about 1e-4 chord around it, too little to know the airfoil's shape.
+Good field errors did not give usable forces, for either model. Integrated over the surface, the original GNN's lift was off by 0.225 in Cl on average, and its drag was negative in 85 of 200 test cases. Surface points are about 0.6% of the mesh, so they carried almost no weight in the loss, and after four hops on a k-NN graph a surface node sees only about 1e-4 chord around it, too little to know the airfoil's shape.
 
 Two rounds of retraining fixed both:
 
@@ -66,14 +71,15 @@ Two rounds of retraining fixed both:
 
 | On the 200 test airfoils | Cl error | Cd error | Cd ranking (Spearman) | negative Cd | pressure error |
 |---|--:|--:|--:|--:|--:|
-| Original GNN | 0.225 | 0.066 | | 85 | 57% |
+| FNO | 0.387 | 0.059 | 0.50 | 113 | 85% |
+| Original GNN | 0.225 | 0.066 | −0.65 | 85 | 57% |
 | forces-v2, 3 seeds | 0.086 | 0.018 | −0.21 | 82 | 34% |
 | Scalar model on the 9 airfoil parameters | 0.033 | 0.00063 | 0.969 | 0 | |
 | **forces-v3, 3 seeds** | **0.0075** | **0.00075** | **0.985** | **0** | **7.4%** |
 
 Errors are mean absolute errors; the mean Cd is 0.0127, so forces-v3's drag error is about 6% of it. The scalar model is a quadratic ridge regression on the angle, NACA parameters and Reynolds number: it never sees a flow field, and it set the bar the field model had to reach. forces-v3 matches its drag, ranks designs better and predicts lift four times more accurately, while also giving the full flow field.
 
-Remaining errors: pressure drag reads slightly high (+0.0007 on average), and the leading-edge suction peak is smoothed at high angles. forces-v3 is published on the [Hugging Face Hub](https://huggingface.co/tingluzhang/airfrans-gnn/tree/forces-v3) and runs inside [aero-lab-agent](https://github.com/TingluZ/aero-lab-agent), an engineering agent that adds a trust gate and an OpenFOAM solver.
+Remaining errors: pressure drag reads slightly high (+0.0007 on average), and the leading-edge suction peak is smoothed at high angles. forces-v3 is published on the [Hugging Face Hub](https://huggingface.co/tingluzhang/airfrans-gnn/tree/forces-v3) and runs inside <a href={aeroLab}>Aero Lab</a>, an engineering agent that adds a trust gate and an OpenFOAM solver.
 
 ## Limitations and next steps
 
