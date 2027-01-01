@@ -1,5 +1,5 @@
 ---
-// One chat turn in aero-lab-agent, as a sequence diagram.
+// One chat turn in Aero Lab, as a sequence diagram.
 // Source: app/services/chat_service.py and app/agent/agent.py in the aero-lab-agent repository.
 const lanes = { browser: 70, api: 210, agent: 360, llm: 520, tools: 680 } as const;
 type Lane = keyof typeof lanes;
@@ -12,23 +12,23 @@ const heads: [Lane, string, string][] = [
 ];
 // [y, from, to, label, dashed]
 const msgs: [number, Lane, Lane, string, boolean][] = [
-	[96, 'browser', 'api', '1. POST /chat', false],
-	[156, 'api', 'agent', '3. run(message, history)', false],
-	[196, 'agent', 'llm', '4. request + 5 tool schemas', false],
-	[236, 'llm', 'agent', '5. call predict(2412, 8°)', false],
-	[276, 'agent', 'tools', '6. predict', false],
-	[336, 'tools', 'agent', '7. Cl, Cd, verdict, case id', true],
-	[416, 'llm', 'agent', '8. reply text', false],
+	[96, 'browser', 'api', 'POST /chat', false],
+	[156, 'api', 'agent', 'run(message, history)', false],
+	[196, 'agent', 'llm', 'request + 5 tool schemas', false],
+	[236, 'llm', 'agent', 'call a tool, e.g. predict', false],
+	[276, 'agent', 'tools', 'run the tool', false],
+	[336, 'tools', 'agent', 'result: Cl, Cd, verdict, case id', true],
+	[416, 'llm', 'agent', 'reply text', false],
 	[496, 'agent', 'llm', 'retry, at most twice', true],
-	[536, 'agent', 'api', '10. reply, case ids', false],
-	[596, 'api', 'browser', '12. reply + table', false],
+	[536, 'agent', 'api', 'reply, case ids', false],
+	[596, 'api', 'browser', 'reply + table', false],
 ];
 // [y, lane, text, anchor side]
 const notes: [number, Lane, string][] = [
-	[124, 'api', '2. check limits, load history'],
+	[124, 'api', 'check limits, load history'],
 	[306, 'tools', 'run the surrogate and the trust gate, store the result'],
-	[456, 'agent', '9. grounding check: is every number from a tool?'],
-	[566, 'api', '11. store reply, tool steps and cost'],
+	[456, 'agent', 'grounding check: is every number from a tool?'],
+	[566, 'api', 'store reply, tool steps and cost'],
 ];
 const H = 630;
 ---
@@ -50,7 +50,7 @@ const H = 630;
 		))}
 
 		<rect x="330" y="356" width="400" height="36" rx="6" class="band" />
-		<text x="530" y="379" text-anchor="middle" class="sub ink">repeat 4 to 7 for NACA 4412, then compare_cases</text>
+		<text x="530" y="379" text-anchor="middle" class="sub ink">repeat the tool-call loop until the model replies</text>
 
 		{notes.map(([y, k, t]) => {
 			const right = k !== 'tools';
