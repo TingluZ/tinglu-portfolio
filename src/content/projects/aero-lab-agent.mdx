@@ -1,7 +1,7 @@
 ---
-title: 'aero-lab-agent: A Trust-Gated Engineering Agent for Airfoil Aerodynamics'
+title: 'Aero Lab: A Trust-Gated Engineering Agent for Airfoil Aerodynamics'
 summary: 'A chat agent for airfoil lift and drag. A graph neural network answers in seconds, a trust gate decides whether the answer can be believed, and an OpenFOAM solver checks the cases it doubts.'
-result: 'On the 200 AirfRANS test airfoils, the surrogate predicts lift to within 0.0085 in Cl on average and drag within 4.4% of CFD at the median, and every number in the agent''s replies is traced to a stored result.'
+result: 'On the 200 AirfRANS test airfoils, the surrogate predicts lift to within 0.0085 in Cl and drag to within 7.4 counts (about 6% of the mean Cd) of CFD on average, and every number in the agent''s replies is traced to a stored result.'
 date: 2026-12-30
 tags: ['LLM agents', 'Graph neural networks', 'OpenFOAM', 'FastAPI', 'Cloud Run']
 featured: true
@@ -9,7 +9,7 @@ order: 1
 code: 'https://github.com/TingluZ/aero-lab-agent'
 demo: 'https://aero-lab-agent.vercel.app'
 cover: '../../assets/aero-lab-agent/demo-compare-2412-4412.webp'
-coverAlt: 'The aero-lab-agent Studio: pressure field around a NACA 4412, case cards with trust verdicts, and the agent comparing NACA 2412 and 4412.'
+coverAlt: 'The Aero Lab Studio: pressure field around a NACA 4412, case cards with trust verdicts, and the agent comparing NACA 2412 and 4412.'
 ---
 
 import { Image } from 'astro:assets';
@@ -20,10 +20,17 @@ import { url as siteUrl } from '../../site';
 
 export const airfrans = siteUrl('/projects/airfrans-fno-gnn/');
 
-aero-lab-agent answers questions such as *"compare NACA 2412 and 4412 at 8 degrees, Reynolds 3 million"* in plain language. A language model parses the request and chooses tools; a graph neural network (GNN) trained on CFD predicts the flow; a trust gate labels each prediction trusted, doubtful or out of envelope; and doubtful cases can be solved with OpenFOAM. The app is public as a guest demo. This page describes how the agent works, how it was validated, and where it falls short.
+Aero Lab answers questions such as *"compare NACA 2412 and 4412 at 8 degrees, Reynolds 3 million"* in plain language. It has four parts:
+
+- a language model, which parses the request and chooses tools
+- a graph neural network (GNN) trained on CFD, which predicts the flow
+- a trust gate, which labels each prediction trusted, doubtful or out of envelope
+- an OpenFOAM solver, which can check the doubtful cases
+
+The app is public as a guest demo, and the code is in the [aero-lab-agent repository](https://github.com/TingluZ/aero-lab-agent). This page describes how the agent works, how it was validated, and where it falls short.
 
 <figure>
-	<Image src={demo} alt="The aero-lab-agent Studio on the public demo. Left: studies and cases. Centre: the pressure field and surface pressure of NACA 4412 at 8 degrees, marked doubtful because of mesh sensitivity. Right: the agent's tool steps and its answer comparing NACA 2412 and 4412." widths={[800, 1600, 2400]} sizes="(max-width: 46rem) 100vw, 46rem" />
+	<Image src={demo} alt="The Aero Lab Studio on the public demo. Left: studies and cases. Centre: the pressure field and surface pressure of NACA 4412 at 8 degrees, marked doubtful because of mesh sensitivity. Right: the agent's tool steps and its answer comparing NACA 2412 and 4412." widths={[800, 1600, 2400]} sizes="(max-width: 46rem) 100vw, 46rem" />
 	<figcaption>Figure 1. The public demo, answering a comparison of NACA 2412 and 4412 at 8° and Reynolds 3 million. The answer took 21 s; the NACA 4412 case is doubtful because its lift depends on the mesh.</figcaption>
 </figure>
 
@@ -35,63 +42,142 @@ The surrogate is the GNN from my <a href={airfrans}>AirfRANS project</a>, retrai
 
 ## How the agent works
 
-Figure 2 shows where each part runs. The language model only chooses tools and writes text; the surrogate, the trust gate, the arithmetic and the storage all run in the API.
+Figure 2 shows where each part runs. The language model only chooses tools and writes text. Everything else runs in the API:
+
+- the surrogate and the trust gate
+- all arithmetic on results
+- storage of studies, results and usage
 
 <SystemDesign>
-	Figure 2. System design of the hosted demo. The browser talks only to the API on Cloud Run. The API calls the OpenAI API for the language model, stores studies, results and usage in Supabase Postgres and flow fields in a storage bucket, and starts an OpenFOAM job for each queued solver check.
+	Figure 2. System design of the hosted demo. The browser talks only to the API on Cloud Run, which calls the OpenAI API for the language model, keeps its data in Supabase Postgres and a storage bucket, and starts an OpenFOAM job for each queued solver check.
 </SystemDesign>
 
 Figure 3 follows one chat turn through the code. The agent is built with Pydantic AI and has five tools. It calls them one at a time, because they share one database session.
 
 <ChatTurn>
-	Figure 3. One chat turn (chat_service.py and agent/agent.py). Steps 4 to 8 repeat as often as the model needs tools. Step 9 rejects a reply that contains a number no tool returned, and sends it back to the model with that number named.
+	Figure 3. One chat turn (chat_service.py and agent/agent.py). The steps from the request to the model down to the tool's result form a loop, shaded, which repeats as often as the model needs tools. The grounding check rejects a reply that contains a number no tool returned, and sends it back to the model with that number named.
 </ChatTurn>
 
-**A worked example.** For the request in Figure 1, the model called `predict` for NACA 2412 at 8°, then for NACA 4412, then `compare_cases` on the two results. The reply quoted Cl 1.062 and L/D 77.54 for the 2412 (trusted), and Cl 1.256 and L/D 82.06 for the 4412 (doubtful), with the 4412's lift 18.28% higher. All of these came from tool results: the percentage was computed by `compare_cases`, not by the model. The reply then gave the doubtful verdict's reason and said that no OpenFOAM check was queued, because solver runs need an account.
+**A worked example.** For the request in Figure 1, the model made three tool calls:
+
+- `predict` for NACA 2412 at 8°: Cl 1.062, L/D 77.54, trusted
+- `predict` for NACA 4412 at 8°: Cl 1.256, L/D 82.06, doubtful
+- `compare_cases` on the two results: the 4412's lift is 18.28% higher
+
+Every number in the reply came from these results, including the percentage, which `compare_cases` computed rather than the model. The reply also gave the reason for the doubtful verdict, and said that no OpenFOAM check was queued because solver runs need an account.
 
 **Design choices.**
 
 - *Tools do all the arithmetic.* The prompt forbids the model from computing differences, percentages or best angles; `compare_cases` returns them. Every number in a reply can therefore be reproduced from stored results.
 - *The grounding check rejects rather than repairs.* A reply with an ungrounded number goes back to the model with the number named, up to two retries, instead of being edited afterwards. The model rewrites its own sentence, so the text stays coherent.
 - *Tables and plots come from the database, not from the reply.* The browser builds them from the stored results the reply cites.
-- *Solver checks are capped.* At most three OpenFOAM checks are queued per request, only for signed-in accounts, within daily and monthly limits.
-- *The model is a setting.* One file (`app/llm.py`) maps providers to API keys, so switching between OpenAI and Anthropic models is a configuration change, and the evaluation runner can score several models side by side. In practice, the demo and every evaluation so far use OpenAI's gpt-6-luna, chosen as the cheapest model that passed the evaluations. Other models have not been evaluated yet.
+- *Solver checks are capped.* OpenFOAM checks are queued only for signed-in accounts, at most three per request, within daily and monthly limits.
+- *The model is a setting.* One file (`app/llm.py`) maps providers to API keys. Switching between OpenAI and Anthropic models is a configuration change, and the evaluation runner can score several models side by side. In practice, the demo and every evaluation so far use OpenAI's gpt-6-luna, chosen as the cheapest model that passed the evaluations. Other models have not been evaluated yet.
 
 ## How a prediction is made
 
-1. **Geometry.** The airfoil is built from its NACA 4- or 5-digit code with the formulas AirfRANS used.
-2. **Mesh.** A real AirfRANS CFD mesh is morphed onto the new shape, keeping the boundary-layer spacing the model was trained on. This is done for the two most similar of 20 template meshes.
-3. **Potential flow.** A Hess-Smith panel method gives the inviscid pressure, which the GNN takes as an input and corrects.
-4. **GNN.** Three copies of the model, trained from different random seeds, run in NumPy (no PyTorch at inference). Their pressure and wall shear are integrated into Cl and Cd, and their mean is the answer. A new airfoil takes about 19 s on 4 CPU cores and about 22 s on 2, the hosted API's size; another angle on the same airfoil takes about 1.5 s.
-5. **Trust gate.** Seven checks, in order: the training range of angle and speed, the airfoil family, the distance from the nearest training simulation, agreement between the three seeds, agreement between the two meshes, flow physics (no slip at the wall, undisturbed flow upstream), and closeness to thin-airfoil theory below 10°. Failing either of the first two gives *out of envelope*; failing any other gives *doubtful*. One verdict covers Cl, Cd and the flow field, because they come from the same model run.
+- **Geometry.** The airfoil is built from its NACA 4- or 5-digit code with the formulas AirfRANS used.
+- **Mesh.** A real AirfRANS CFD mesh is morphed onto the new shape, keeping the boundary-layer spacing the model was trained on. This is done for the two most similar of 20 template meshes.
+- **Potential flow.** A Hess-Smith panel method gives the inviscid pressure, which the GNN takes as an input and corrects.
+- **GNN.** Three copies of the model, trained from different random seeds, run in NumPy (no PyTorch at inference). Their pressure and wall shear are integrated into Cl and Cd, and their mean is the answer.
+- **Speed.** A new airfoil takes about 19 s on 4 CPU cores and about 22 s on 2, the hosted API's size. Another angle on the same airfoil takes about 1.5 s.
+- **Trust gate.** Every prediction then goes through the checks described in the next section.
+
+## The trust gate
+
+The gate asks three questions of every prediction. Each question is answered by one or more checks, and each check compares one measured signal with a limit.
+
+**Is the case like the training data?**
+
+- *Training range.* Angle from -5 to 15° and Reynolds number from 2 to 6 million, as in AirfRANS.
+- *Airfoil family.* The NACA parameters must lie inside the ranges AirfRANS sampled (for example, thickness 5 to 20%).
+- *Distance from training data.* The distance from the request to the nearest training simulation, in a scaled space of camber, thickness, angle and speed. The limit is the 95th percentile of the same distance for the 80 validation simulations.
+
+**Does the model agree with itself?**
+
+- *Seed agreement.* The three seeds' lift may differ by at most 0.045 in Cl. Where the training data pins the answer down, the seeds agree.
+- *Mesh sensitivity.* The lift on the two morphed meshes may differ by at most 0.01 in Cl. A model that has learned the flow should not depend on which mesh it is given.
+
+**Is the answer physically plausible?**
+
+- *Flow physics.* The predicted velocity must be close to zero at the wall (mean at most 0.026 of the free-stream speed) and close to the free stream far upstream (mean error at most 0.052).
+- *Thin-airfoil theory.* Below 10°, the predicted Cl must be within 0.15 of the textbook thin-airfoil estimate. Nearer stall the theory is no longer a fair reference, so the check is skipped.
+
+**From checks to a verdict.**
+
+- *Out of envelope.* The case fails the training range or the airfoil family. These are hard limits, so no prediction is trusted.
+- *Doubtful.* The case passes both hard limits but fails any other check. For signed-in users, these are the cases sent to OpenFOAM.
+- *Trusted.* The case passes every check.
+- *One verdict per prediction.* Cl, Cd and the flow field come from the same model run, so there is no separate verdict for drag.
+
+**How the limits were set.**
+
+- The seed, mesh and flow-physics limits are the 97.5th percentile of each signal on the same 200 AirfRANS test airfoils that the results below are reported on.
+- The distance limit comes from the validation simulations, and the thin-airfoil limit from how close the theory itself comes to CFD.
+- Because most limits were set on the test cases, the numbers below show that the gate is consistent with that data, not that it generalises.
+
+**What the gate separates.** On the 200 test airfoils, the gate trusts 171 and doubts 29. Errors are absolute errors against CFD: lift in Cl, drag in counts (1 count = 0.0001 in Cd), with the drag error as a share of the mean Cd in brackets.
+
+| | Lift, mean | Lift, 95th pct. | Drag, mean | Drag, 95th pct. |
+|---|--:|--:|--:|--:|
+| 171 trusted | 0.0068 | 0.022 | 6.1 (5%) | 18 |
+| 29 doubtful | 0.019 | 0.060 | 14.9 (10%) | 34 |
+
+The doubtful cases have about two and a half times the error of the trusted ones, and the largest lift error in the set (0.141) is among them.
 
 ## Results
 
-All numbers below are from the 200 AirfRANS test airfoils, run through the app exactly as a user's request would be ([report](https://github.com/TingluZ/aero-lab-agent/blob/main/docs/validation/2026-12-30-forces-v3-test-set.md)).
+All numbers below are from the 200 AirfRANS test airfoils, run through the app exactly as a user's request would be ([report](https://github.com/TingluZ/aero-lab-agent/blob/main/docs/validation/2026-12-30-forces-v3-test-set.md)). Errors are absolute errors against the AirfRANS CFD, in the same units as the trust gate table.
 
-| | Lift (Cl) | Drag (Cd) |
-|---|--:|--:|
-| All 200 test airfoils | mean error 0.0085 | 4.4% median error, none negative |
-| 171 the gate trusts | mean error 0.0068, worst 0.034 | 3.7% median, 11.8% at the 95th percentile |
-| 29 the gate doubts | mean error 0.019, worst 0.141 | 9.2% median |
+| | Lift, mean | Lift, 95th pct. | Drag, mean | Drag, 95th pct. |
+|---|--:|--:|--:|--:|
+| All 200 test airfoils | 0.0085 | 0.024 | 7.4 (6%) | 25 |
 
-The gate sends 14% of the test cases to the solver, and the largest lift error in the set is among them. Its thresholds are the 97.5th percentile of each signal on these same 200 cases, so the table shows that the gate is consistent with the data it was set on, not that it generalises.
+The worst cases are 0.141 in Cl and 39 counts in Cd.
 
-**The solver.** The OpenFOAM check (simpleFoam, k-omega SST, the AirfRANS setup on a generated 68k-cell mesh) was compared with AirfRANS's own CFD on 20 test cases ([report](https://github.com/TingluZ/aero-lab-agent/blob/main/docs/validation/2026-12-23-openfoam-vs-airfrans.md)). Seventeen runs settle, matching to 0.004 in Cl and 3% in Cd, in about 3 minutes each on 4 cores. The worker refuses the other three rather than store an unconverged answer.
+Lift is quoted as an absolute error because Cl passes through zero: 18 of the 200 cases have |Cl| below 0.1, where a percentage error would be meaningless. Drag uses the same statistic for consistency, in counts, with its share of the mean Cd (0.0127) in brackets. No predicted drag is negative.
 
-**At the edges.** Twelve corner cases (the thinnest and thickest sections, 14 to 15°, the slowest and fastest inflow) were run through the gate and then solved with OpenFOAM ([report](https://github.com/TingluZ/aero-lab-agent/blob/main/docs/validation/2026-12-30-edge-cases.md)). Where the solver gave a credible reference, trusted answers held up: lift within 0.038, drag within 6%. The one clearly wrong surrogate answer, a thin section near stall with lift 0.5 too high, was marked doubtful.
+**The solver.** The OpenFOAM check was compared with AirfRANS's own CFD on 20 test cases ([report](https://github.com/TingluZ/aero-lab-agent/blob/main/docs/validation/2026-12-23-openfoam-vs-airfrans.md)).
 
-**The agent.** 38 evaluation prompts check request parsing, asking back for missing inputs, comparisons, number grounding and how verdicts are reported ([cases](https://github.com/TingluZ/aero-lab-agent/blob/main/backend/evals/cases.yaml)). With gpt-6-luna, all 38 passed on 1 January 2027. On every pull request, continuous integration replays the prompts with a scripted model, so a broken prompt, tool or scoring rule fails the build.
+- *Setup.* simpleFoam with k-omega SST, the AirfRANS settings, and a generated 68k-cell mesh.
+- *Accuracy.* Seventeen runs settle, matching to 0.004 in Cl and about 4 counts (3%) in Cd on average.
+- *Speed.* About 3 minutes per case on 4 cores.
+- *Failures.* The worker refuses the other three runs rather than store an unconverged answer.
+
+**At the edges.** Twelve corner cases were run through the gate and then solved with OpenFOAM ([report](https://github.com/TingluZ/aero-lab-agent/blob/main/docs/validation/2026-12-30-edge-cases.md)). They covered the thinnest and thickest sections, 14 to 15°, and the slowest and fastest inflow.
+
+- Where the solver gave a credible reference, trusted answers held up: lift within 0.038, drag within 16 counts (6%).
+- The one clearly wrong surrogate answer, a thin section near stall with lift 0.5 too high, was marked doubtful.
+
+**The agent.** 38 evaluation prompts check the agent's behaviour ([cases](https://github.com/TingluZ/aero-lab-agent/blob/main/backend/evals/cases.yaml)):
+
+- parsing requests, and asking back for missing inputs
+- comparisons between cases
+- number grounding
+- how verdicts are reported
+
+With gpt-6-luna, all 38 passed on 1 January 2027. On every pull request, continuous integration replays the prompts with a scripted model, so a broken prompt, tool or scoring rule fails the build.
 
 ## Deployment
 
-The demo runs on free or low-cost tiers: the Vue front end on Vercel, the API on Google Cloud Run (2 vCPU, 4 GiB, one instance), the database on Supabase, and OpenFOAM as a Cloud Run job (4 vCPU, 8 GiB) started for each queued check. Visitors sign in as guests, who can use the surrogate and the agent within daily limits (10 chat messages and 40 new predictions per guest, 300 messages across all guests). Solver checks need an account and are capped at 3 per account per day and 60 per month in total. Every request records an estimated cost, and guests and accounts pause if the month's total passes a set budget.
+The demo runs on free or low-cost tiers:
+
+- *Front end.* Vue on Vercel.
+- *API.* Google Cloud Run, one instance with 2 vCPU and 4 GiB.
+- *Database.* Supabase Postgres.
+- *Solver.* OpenFOAM as a Cloud Run job (4 vCPU, 8 GiB), started for each queued check.
+
+Usage is limited to stay within budget:
+
+- *Guests* can use the surrogate and the agent: 10 chat messages and 40 new predictions per guest per day, and 300 messages a day across all guests.
+- *Solver checks* need an account: at most 3 per account per day and 60 per month in total.
+- *Cost.* Every request records an estimated cost, and guests and accounts pause if the month's total passes a set budget.
 
 ## Limitations
 
-- The gate's thresholds were set on the same 200 test airfoils they are reported on, plus 12 OpenFOAM edge cases. That supports the gate on AirfRANS-like flows; it is not an independent test.
+- The gate's limits were mostly set on the same 200 test airfoils they are reported on, plus 12 OpenFOAM edge cases. That supports the gate on AirfRANS-like flows; it is not an independent test.
 - Only NACA 4- and 5-digit airfoils inside the AirfRANS range: -5 to 15°, Reynolds 2 to 6 million, incompressible, 2D.
-- Lift reads slightly high near stall, and drag about 5% high on average. No correction is applied.
+- Lift reads slightly high near stall, and drag about 6 counts (5%) high on average. No correction is applied.
 - The mesh check may be too strict for some sections: NACA 4412 is doubtful at 3 to 5° because its lift differs by 0.012 between the two meshes, against a limit of 0.01.
 - Only one language model has been evaluated.
 - The hosted API has one instance. The first answer after it has been idle is slower, and a new airfoil takes about 20 s.
@@ -102,3 +188,18 @@ The demo runs on free or low-cost tiers: the Vue front end on Vercel, the API on
 - **Seed disagreement is a weaker trust signal than it looks.** Once the model became accurate, the spread between its three seeds tracked the error only weakly (rank correlation about 0.3), so the gate combines several signals.
 - **The reference has limits too.** On thin sections the solver's medium mesh overstated drag by 47% compared with a fine mesh, which agreed with the surrogate to 6%. Near stall on thick sections, the steady RANS solver found no answer at all.
 - **Keep numbers out of the language model's hands.** Every figure comes from a tool, and a reply with a number no tool produced is rejected before anyone sees it.
+
+## Credits
+
+- *Starting point.* The sign-in, user and upload scaffold started from a tutorial project, [lab-agent](https://github.com/TingluZ/lab-agent).
+- *Data.* The surrogate is trained on the [AirfRANS dataset](https://github.com/Extrality/AirfRANS) by Florent Bonnet, Jocelyn Ahmed Mazari, Paola Cinnella and Patrick Gallinari, released under the [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). The training range and airfoil family limits follow it.
+
+```bibtex
+@inproceedings{bonnet2022airfrans,
+  title={AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating Reynolds-Averaged Navier-Stokes Solutions},
+  author={Florent Bonnet and Jocelyn Ahmed Mazari and Paola Cinnella and Patrick Gallinari},
+  booktitle={Thirty-sixth Conference on Neural Information Processing Systems Datasets and Benchmarks Track},
+  year={2022},
+  url={https://arxiv.org/abs/2212.07564}
+}
+```
