@@ -8,6 +8,7 @@ featured: true
 order: 1
 code: 'https://github.com/TingluZ/aero-lab-agent'
 demo: 'https://aero-lab-agent.vercel.app'
+post: '/blog/physics-ai-landscape/'
 cover: '../../assets/aero-lab-agent/demo-compare-2412-4412.webp'
 coverAlt: 'The Aero Lab Studio: pressure field around a NACA 4412, case cards with trust verdicts, and the agent comparing NACA 2412 and 4412.'
 ---
@@ -19,6 +20,7 @@ import demo from '../../assets/aero-lab-agent/demo-compare-2412-4412.webp';
 import { url as siteUrl } from '../../site';
 
 export const airfrans = siteUrl('/projects/airfrans-fno-gnn/');
+export const landscape = siteUrl('/blog/physics-ai-landscape/');
 
 Aero Lab answers questions such as *"compare NACA 2412 and 4412 at 8 degrees, Reynolds 3 million"* in plain language. It has four parts:
 
@@ -39,6 +41,8 @@ The app is public as a guest demo, and the code is in the [aero-lab-agent reposi
 Early aerodynamic design needs hundreds of flow evaluations. A RANS solve is trustworthy but takes minutes per case; a trained surrogate answers in seconds but can be wrong without warning outside its training data. The question this project asks is whether a surrogate can be made to say when it should not be believed, so that the expensive solver runs only where it is needed.
 
 The surrogate is the GNN from my <a href={airfrans}>AirfRANS project</a>, retrained to predict lift and drag. This project wraps it in an agent, a trust gate and a solver check, and deploys the result.
+
+The same pattern, a fast model checked by a confidence test and confirmed by a solver, is where commercial physics AI tools are heading. A <a href={landscape}>survey of who builds what</a> places this project in that landscape: the idea is established, but an open version measured by the decisions it makes is not.
 
 ## How the agent works
 
